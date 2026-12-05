@@ -3,7 +3,7 @@ import pytest
 from ciphers import CIPHERS, InvalidKeyError
 
 
-def test_caesar():
+def test_caesar() -> None:
     cipher = CIPHERS["caesar"]
     text = "Hello, Привет Мир!"
     encrypted = cipher.encrypt(text, "3")
@@ -14,7 +14,7 @@ def test_caesar():
         cipher.validate_key("abc")
 
 
-def test_atbash():
+def test_atbash() -> None:
     cipher = CIPHERS["atbash"]
     text = "Атбаш Шифр 123!"
     enc = cipher.encrypt(text)
@@ -22,7 +22,7 @@ def test_atbash():
     assert dec == text
 
 
-def test_polybius():
+def test_polybius() -> None:
     cipher = CIPHERS["polybius"]
     text = "HELLO"
     enc = cipher.encrypt(text)
@@ -30,7 +30,7 @@ def test_polybius():
     assert dec == "HELLO"
 
 
-def test_vigenere():
+def test_vigenere() -> None:
     cipher = CIPHERS["vigenere"]
     text = "Attack at dawn! Атака на рассвете!"
     key = "LEMON"
@@ -42,7 +42,7 @@ def test_vigenere():
         cipher.validate_key("12345")
 
 
-def test_columnar():
+def test_columnar() -> None:
     cipher = CIPHERS["columnar"]
     text = "COMMON_DEFENSE_PLAN"
     key = "ZEBRA"
@@ -55,7 +55,7 @@ def test_columnar():
         cipher.validate_key("1111")
 
 
-def test_scytale():
+def test_scytale() -> None:
     cipher = CIPHERS["scytale"]
     text = "I_AM_HURT_VERY_BADLY_HELP"
     key = "4"
@@ -68,7 +68,7 @@ def test_scytale():
         cipher.validate_key("101")
 
 
-def test_rot13():
+def test_rot13() -> None:
     cipher = CIPHERS["rot13"]
     text = "Secret Message! Ёж и ёлка."
     enc = cipher.encrypt(text)
@@ -76,7 +76,7 @@ def test_rot13():
     assert dec == text
 
 
-def test_file_bytes():
+def test_file_bytes() -> None:
     cipher = CIPHERS["caesar"]
     raw_data = "Тестовый файл для проверки".encode("utf-8")
     enc_bytes = cipher.process_file_bytes(raw_data, "5", mode="encrypt")
