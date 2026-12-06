@@ -1,28 +1,52 @@
 """Шифры Виженера, столбцовой перестановки, Скиталы и ROT13."""
 
-import math
 import string
 
 from .base import BaseCipher, InvalidKeyError
 
 
+def _read_columns(text: str, order: list[int]) -> str:
+    """Считывает столбцы, включая заполненную часть последней строки."""
+    width = len(order)
+    return "".join(text[column::width] for column in order)
+
+
+def _restore_rows(text: str, order: list[int]) -> str:
+    """Восстанавливает строки из столбцов, записанных в порядке ключа."""
+    width = len(order)
+    full_rows, extra_columns = divmod(len(text), width)
+    columns = [""] * width
+    offset = 0
+
+    for column in order:
+        column_length = full_rows + (column < extra_columns)
+        columns[column] = text[offset:offset + column_length]
+        offset += column_length
+
+    rows = ["".join(row) for row in zip(*columns)]
+    if extra_columns:
+        rows.append("".join(column[-1] for column in columns[:extra_columns]))
+    return "".join(rows)
+
+
 class VigenereCipher(BaseCipher):
     """Сдвигает буквы по повторяющемуся ключу.
 
-    Знаки вне русского и английского алфавитов пропускаются. Буква
-    ключа из другого алфавита даёт нулевой сдвиг.
+    Символы вне русского и английского алфавитов сохраняются и не
+    продвигают ключ. Если алфавиты буквы текста и буквы ключа
+    различаются, буква текста сохраняется, а ключ продвигается.
     """
 
     name = "Шифр Виженера"
-    description = "Полиалфавитный шифр, использующий последовательность сдвигов по ключевому слову."
+    description = "Полиалфавитный шифр со сдвигами по ключевому слову."
     requires_key = True
-    key_hint = "Слово или фраза из букв (например: SECRET или КЛЮЧ)."
+    key_hint = "Слово или фраза из русских и английских букв."
 
     RU_LOWER = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
     RU_UPPER = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
 
     def validate_key(self, key: str) -> bool:
-        """Проверяет, что ключ содержит хотя бы одну букву.
+        """Проверяет ключ из русских и английских букв с пробелами.
 
         Args:
             key (str): Строка ключа.
@@ -31,14 +55,20 @@ class VigenereCipher(BaseCipher):
             bool: True для допустимого ключа.
 
         Raises:
-            InvalidKeyError: Если ключ пустой или не содержит букв.
+            InvalidKeyError: Если в ключе нет букв или есть чужие символы.
         """
-        if not key or not key.strip():
-            raise InvalidKeyError("Ключ шифра Виженера не может быть пустым.")
-        clean_key = "".join(ch for ch in key if ch.isalpha())
-        if not clean_key:
-            raise InvalidKeyError("Ключ Виженера должен содержать хотя бы одну букву (латиницу или кириллицу).")
+        self._normalize_key(key)
         return True
+
+    def _normalize_key(self, key: str) -> str:
+        """Проверяет буквы ключа до приведения к нижнему регистру."""
+        letters = "".join(key.split())
+        supported = string.ascii_letters + self.RU_LOWER + self.RU_UPPER
+        if not letters or any(char not in supported for char in letters):
+            raise InvalidKeyError(
+                "Ключ Виженера должен состоять из русских или английских букв."
+            )
+        return letters.lower()
 
     def _process(self, text: str, key: str, mode: str) -> str:
         """Применяет последовательность сдвигов к буквам текста.
@@ -54,33 +84,33 @@ class VigenereCipher(BaseCipher):
         Raises:
             InvalidKeyError: Если ключ недопустим.
         """
-        self.validate_key(key)
-        clean_key = [ch.lower() for ch in key if ch.isalpha()]
-        key_len = len(clean_key)
-        res: list[str] = []
-        k_idx = 0
+        clean_key = self._normalize_key(key)
+        key_index = 0
+        direction = -1 if mode == "decrypt" else 1
+        result: list[str] = []
+        alphabets = (
+            (string.ascii_lowercase, string.ascii_lowercase),
+            (string.ascii_uppercase, string.ascii_lowercase),
+            (self.RU_LOWER, self.RU_LOWER),
+            (self.RU_UPPER, self.RU_LOWER),
+        )
 
-        for ch in text:
-            if ch.lower() in string.ascii_lowercase:
-                base_char = clean_key[k_idx % key_len]
-                shift = (ord(base_char) - ord('a')) if base_char in string.ascii_lowercase else 0
-                if mode == "decrypt":
-                    shift = -shift
-                base = ord('a') if ch.islower() else ord('A')
-                res.append(chr((ord(ch) - base + shift) % 26 + base))
-                k_idx += 1
-            elif ch in self.RU_LOWER or ch in self.RU_UPPER:
-                base_char = clean_key[k_idx % key_len]
-                shift = self.RU_LOWER.index(base_char) if base_char in self.RU_LOWER else 0
-                if mode == "decrypt":
-                    shift = -shift
-                alphabet = self.RU_LOWER if ch in self.RU_LOWER else self.RU_UPPER
-                idx = (alphabet.index(ch) + shift) % len(alphabet)
-                res.append(alphabet[idx])
-                k_idx += 1
+        for char in text:
+            for alphabet, key_alphabet in alphabets:
+                index = alphabet.find(char)
+                if index == -1:
+                    continue
+                key_char = clean_key[key_index % len(clean_key)]
+                shift = key_alphabet.find(key_char)
+                if shift >= 0:
+                    index = (index + direction * shift) % len(alphabet)
+                result.append(alphabet[index])
+                key_index += 1
+                break
             else:
-                res.append(ch)
-        return "".join(res)
+                result.append(char)
+
+        return "".join(result)
 
     def encrypt(self, text: str, key: str) -> str:
         """Шифрует текст прямыми сдвигами по ключу.
@@ -114,12 +144,14 @@ class VigenereCipher(BaseCipher):
 
 
 class ColumnarTranspositionCipher(BaseCipher):
-    """Записывает текст по строкам и читает столбцы в порядке ключа."""
+    """Читает столбцы в порядке ключа без заполнения пустых ячеек."""
 
     name = "Столбцовая перестановка"
-    description = "Текст записывается в таблицу фиксированной ширины, а затем считывается по столбцам в порядке ключа."
+    description = "Запись по строкам и чтение по столбцам в порядке ключа."
     requires_key = True
-    key_hint = "Слово-ключ из уникальных букв или числовая перестановка (например: КЛЮЧ или 3142)."
+    key_hint = (
+        "Уникальные буквы или перестановка цифр, например КЛЮЧ или 3142."
+    )
 
     def validate_key(self, key: str) -> bool:
         """Проверяет, что ключ однозначно задаёт порядок столбцов.
@@ -131,7 +163,7 @@ class ColumnarTranspositionCipher(BaseCipher):
             bool: True для допустимого ключа.
 
         Raises:
-            InvalidKeyError: Если ключ короче двух символов или не задаёт перестановку.
+            InvalidKeyError: Если ключ короткий или не задаёт перестановку.
         """
         clean_key = key.strip()
         if len(clean_key) < 2:
@@ -142,13 +174,17 @@ class ColumnarTranspositionCipher(BaseCipher):
             if sorted(clean_key) == list(expected):
                 return True
             raise InvalidKeyError(
-                "Числовой ключ должен быть перестановкой цифр от 1 до длины ключа."
+                "Числовой ключ должен быть перестановкой цифр "
+                "от 1 до длины ключа."
             )
 
-        if clean_key.isalpha() and len(set(clean_key.lower())) == len(clean_key):
+        letters = {char.lower() for char in clean_key}
+        if clean_key.isalpha() and len(letters) == len(clean_key):
             return True
 
-        raise InvalidKeyError("Буквенный ключ должен состоять из уникальных букв.")
+        raise InvalidKeyError(
+            "Буквенный ключ должен состоять из уникальных букв."
+        )
 
     def _get_column_order(self, key: str) -> list[int]:
         """Возвращает порядок чтения столбцов.
@@ -159,7 +195,7 @@ class ColumnarTranspositionCipher(BaseCipher):
         Returns:
             list[int]: Индексы столбцов с нуля в порядке сортировки ключа.
         """
-        return sorted(range(len(key)), key=lambda column: key[column])
+        return sorted(range(len(key)), key=lambda column: key[column].lower())
 
     def encrypt(self, text: str, key: str) -> str:
         """Записывает текст по строкам и считывает его по столбцам.
@@ -169,26 +205,14 @@ class ColumnarTranspositionCipher(BaseCipher):
             key (str): Ключ, задающий порядок столбцов.
 
         Returns:
-            str: Зашифрованный текст с пробелами для заполнения таблицы.
+            str: Зашифрованный текст той же длины.
 
         Raises:
             InvalidKeyError: Если ключ недопустим.
         """
         self.validate_key(key)
-        k = key.strip()
-        num_cols = len(k)
-        order = self._get_column_order(k)
-
-        num_rows = math.ceil(len(text) / num_cols)
-        padded_text = text.ljust(num_rows * num_cols, " ")
-
-        cols = [""] * num_cols
-        for i, ch in enumerate(padded_text):
-            col_idx = i % num_cols
-            cols[col_idx] += ch
-
-        encrypted = "".join(cols[c] for c in order)
-        return encrypted
+        order = self._get_column_order(key.strip())
+        return _read_columns(text, order)
 
     def decrypt(self, text: str, key: str) -> str:
         """Восстанавливает столбцы и считывает таблицу по строкам.
@@ -198,37 +222,21 @@ class ColumnarTranspositionCipher(BaseCipher):
             key (str): Ключ, использованный при шифровании.
 
         Returns:
-            str: Расшифрованный текст без конечных пробельных символов.
+            str: Исходный текст, включая конечные пробельные символы.
 
         Raises:
             InvalidKeyError: Если ключ недопустим.
         """
         self.validate_key(key)
-        k = key.strip()
-        num_cols = len(k)
-        num_rows = math.ceil(len(text) / num_cols)
-        order = self._get_column_order(k)
-
-        cols = [""] * num_cols
-        pos = 0
-        for col_idx in order:
-            cols[col_idx] = text[pos:pos + num_rows]
-            pos += num_rows
-
-        decrypted: list[str] = []
-        for r in range(num_rows):
-            for c in range(num_cols):
-                if r < len(cols[c]):
-                    decrypted.append(cols[c][r])
-
-        return "".join(decrypted).rstrip()
+        order = self._get_column_order(key.strip())
+        return _restore_rows(text, order)
 
 
 class ScytaleCipher(BaseCipher):
-    """Читает столбцы таблицы слева направо. Ключ задаёт её ширину."""
+    """Читает столбцы слева направо без заполнения пустых ячеек."""
 
     name = "Шифр Скитала"
-    description = "Древнегреческий шифр перестановки с намоткой пергаментной ленты на цилиндр заданного диаметра."
+    description = "Перестановка, имитирующая намотку ленты на цилиндр."
     requires_key = True
     key_hint = "Ширина таблицы от 2 до 100, например 4."
 
@@ -242,12 +250,14 @@ class ScytaleCipher(BaseCipher):
             bool: True для допустимого ключа.
 
         Raises:
-            InvalidKeyError: Если ключ не является целым числом в заданном диапазоне.
+            InvalidKeyError: Если ключ не является целым числом от 2 до 100.
         """
         try:
             width = int(key.strip())
         except ValueError as exc:
-            raise InvalidKeyError("Введите целое число, например 4 или 6.") from exc
+            raise InvalidKeyError(
+                "Введите целое число, например 4 или 6."
+            ) from exc
 
         if not 2 <= width <= 100:
             raise InvalidKeyError("Ширина таблицы должна быть от 2 до 100.")
@@ -261,20 +271,14 @@ class ScytaleCipher(BaseCipher):
             key (str): Ширина таблицы от 2 до 100.
 
         Returns:
-            str: Зашифрованный текст с пробелами для заполнения таблицы.
+            str: Зашифрованный текст той же длины.
 
         Raises:
             InvalidKeyError: Если ключ недопустим.
         """
         self.validate_key(key)
-        diameter = int(key.strip())
-        num_rows = math.ceil(len(text) / diameter)
-        padded = text.ljust(num_rows * diameter, " ")
-        res: list[str] = []
-        for c in range(diameter):
-            for r in range(num_rows):
-                res.append(padded[r * diameter + c])
-        return "".join(res)
+        order = list(range(int(key.strip())))
+        return _read_columns(text, order)
 
     def decrypt(self, text: str, key: str) -> str:
         """Возвращает символы из столбцов в исходный порядок.
@@ -284,27 +288,21 @@ class ScytaleCipher(BaseCipher):
             key (str): Ширина таблицы при шифровании.
 
         Returns:
-            str: Расшифрованный текст без конечных пробельных символов.
+            str: Исходный текст, включая конечные пробельные символы.
 
         Raises:
             InvalidKeyError: Если ключ недопустим.
         """
         self.validate_key(key)
-        diameter = int(key.strip())
-        num_rows = math.ceil(len(text) / diameter)
-        padded = text.ljust(num_rows * diameter, " ")
-        res: list[str] = []
-        for r in range(num_rows):
-            for c in range(diameter):
-                res.append(padded[c * num_rows + r])
-        return "".join(res).rstrip()
+        order = list(range(int(key.strip())))
+        return _restore_rows(text, order)
 
 
 class Rot13Cipher(BaseCipher):
     """Шифр ROT13 (частный случай Цезаря со сдвигом 13). Ключ не требуется."""
 
     name = "Шифр ROT13"
-    description = "Симметричный шифр со сдвигом на половину алфавита (13 латиница / 16 кириллица)."
+    description = "Сдвиг на 13 для латиницы и на 16 для кириллицы без ё."
     requires_key = False
     key_hint = "Ключ не требуется (автоматический симметричный сдвиг)."
 
@@ -329,7 +327,7 @@ class Rot13Cipher(BaseCipher):
             ch (str): Один символ текста.
 
         Returns:
-            str: Буква после сдвига или исходный символ вне алфавитов, включая ё и Ё.
+            str: Буква после сдвига или исходный символ, включая ё и Ё.
         """
         for alphabet in (
             string.ascii_lowercase,
