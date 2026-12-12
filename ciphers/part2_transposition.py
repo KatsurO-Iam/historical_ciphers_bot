@@ -8,25 +8,35 @@ from .base import BaseCipher, InvalidKeyError
 def _read_columns(text: str, order: list[int]) -> str:
     """Считывает столбцы, включая заполненную часть последней строки."""
     width = len(order)
-    return "".join(text[column::width] for column in order)
+    result: list[str] = []
+    for column in order:
+        for index in range(column, len(text), width):
+            result.append(text[index])
+    return "".join(result)
 
 
 def _restore_rows(text: str, order: list[int]) -> str:
     """Восстанавливает строки из столбцов, записанных в порядке ключа."""
     width = len(order)
-    full_rows, extra_columns = divmod(len(text), width)
+    full_rows = len(text) // width
+    extra_columns = len(text) % width
     columns = [""] * width
     offset = 0
 
     for column in order:
-        column_length = full_rows + (column < extra_columns)
-        columns[column] = text[offset:offset + column_length]
-        offset += column_length
+        length = full_rows
+        if column < extra_columns:
+            length += 1
+        end = offset + length
+        columns[column] = text[offset:end]
+        offset = end
 
-    rows = ["".join(row) for row in zip(*columns)]
-    if extra_columns:
-        rows.append("".join(column[-1] for column in columns[:extra_columns]))
-    return "".join(rows)
+    result: list[str] = []
+    for index in range(len(text)):
+        row = index // width
+        column = index % width
+        result.append(columns[column][row])
+    return "".join(result)
 
 
 class VigenereCipher(BaseCipher):
@@ -96,6 +106,7 @@ class VigenereCipher(BaseCipher):
         )
 
         for char in text:
+            result_char = char
             for alphabet, key_alphabet in alphabets:
                 index = alphabet.find(char)
                 if index == -1:
@@ -104,11 +115,10 @@ class VigenereCipher(BaseCipher):
                 shift = key_alphabet.find(key_char)
                 if shift >= 0:
                     index = (index + direction * shift) % len(alphabet)
-                result.append(alphabet[index])
+                result_char = alphabet[index]
                 key_index += 1
                 break
-            else:
-                result.append(char)
+            result.append(result_char)
 
         return "".join(result)
 
