@@ -21,7 +21,9 @@ def test_text_round_trip(text: str, key: str, encrypted: str) -> None:
     assert cipher.decrypt(encrypted, key) == text
 
 
-@pytest.mark.parametrize("key", ["", " \t", "é", "K", "Aé", "Ω", "abc1"])
+@pytest.mark.parametrize(
+    "key", ["", " \t", "é", "K", "Aé", "Ω", "abc1"]
+)
 def test_invalid_key(key: str) -> None:
     cipher = VigenereCipher()
     with pytest.raises(InvalidKeyError):
@@ -37,4 +39,5 @@ def test_file_round_trip() -> None:
     original = "AKБ🙂\r\n \t\n".encode()
     encrypted = cipher.process_file_bytes(original, "bв")
     assert encrypted == "BKГ🙂\r\n \t\n".encode()
-    assert cipher.process_file_bytes(encrypted, "bв", "decrypt") == original
+    decrypted = cipher.process_file_bytes(encrypted, "bв", "decrypt")
+    assert decrypted == original

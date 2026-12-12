@@ -20,7 +20,9 @@ def test_text_round_trip(text: str, key: str, encrypted: str) -> None:
     assert cipher.decrypt(encrypted, key) == text
 
 
-@pytest.mark.parametrize("key", ["", "  ", "-1", "1", "101", "3.5", "abc"])
+@pytest.mark.parametrize(
+    "key", ["", "  ", "-1", "1", "101", "3.5", "abc"]
+)
 def test_invalid_key(key: str) -> None:
     cipher = ScytaleCipher()
     with pytest.raises(InvalidKeyError):
@@ -34,9 +36,10 @@ def test_invalid_key(key: str) -> None:
 @pytest.mark.parametrize(
     "text", ["строка  \t\r\n", "abc  \t\n", " \t\r\n", ""]
 )
-def test_file_round_trip_preserves_trailing_whitespace(text: str) -> None:
+def test_file_preserves_trailing_whitespace(text: str) -> None:
     cipher = ScytaleCipher()
     original = text.encode()
     encrypted = cipher.process_file_bytes(original, "3")
     assert len(encrypted) == len(original)
-    assert cipher.process_file_bytes(encrypted, "3", "decrypt") == original
+    decrypted = cipher.process_file_bytes(encrypted, "3", "decrypt")
+    assert decrypted == original

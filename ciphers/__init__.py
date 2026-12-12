@@ -1,7 +1,11 @@
 """Публичные классы и реестр исторических шифров."""
 
 from .base import BaseCipher, CipherError, InvalidKeyError
-from .part1_substitution import CaesarCipher, AtbashCipher, PolybiusCipher
+from .part1_substitution import (
+    CaesarCipher,
+    AtbashCipher,
+    PolybiusCipher,
+)
 from .part2_transposition import (
     VigenereCipher,
     ColumnarTranspositionCipher,

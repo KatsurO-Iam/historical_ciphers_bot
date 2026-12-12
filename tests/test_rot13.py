@@ -30,7 +30,8 @@ def test_file_round_trip() -> None:
     original = "Hello, Ё🙂!  \t\r\n".encode()
     encrypted = cipher.process_file_bytes(original)
     assert encrypted == "Uryyb, Ё🙂!  \t\r\n".encode()
-    assert cipher.process_file_bytes(encrypted, mode="decrypt") == original
+    decrypted = cipher.process_file_bytes(encrypted, mode="decrypt")
+    assert decrypted == original
 
 
 def test_rejects_non_utf8_file() -> None:

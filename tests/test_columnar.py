@@ -14,6 +14,8 @@ from ciphers.part2_transposition import ColumnarTranspositionCipher
         ("ABCDE", "aБ", "ACEBD"),
         ("Ж🙂", "3142", "🙂Ж"),
         ("", "21", ""),
+        ("ABCD", "ßz", "ACBD"),
+        ("ABCD", "ẞz", "ACBD"),
     ],
 )
 def test_text_round_trip(text: str, key: str, encrypted: str) -> None:
@@ -23,7 +25,9 @@ def test_text_round_trip(text: str, key: str, encrypted: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "key", ["", "A", "1111", "25", "12a", "aA", "МАМА", "a b", "²¹"]
+    "key",
+    ["", "A", "1111", "25", "12a", "aA", "МАМА", "a b", "²¹",
+     "Σς", "ßẞ", "ßß"],
 )
 def test_invalid_key(key: str) -> None:
     cipher = ColumnarTranspositionCipher()
@@ -38,9 +42,10 @@ def test_invalid_key(key: str) -> None:
 @pytest.mark.parametrize(
     "text", ["строка  \t\r\n", "abc  \t\n", " \t\r\n", ""]
 )
-def test_file_round_trip_preserves_trailing_whitespace(text: str) -> None:
+def test_file_preserves_trailing_whitespace(text: str) -> None:
     cipher = ColumnarTranspositionCipher()
     original = text.encode()
     encrypted = cipher.process_file_bytes(original, "3142")
     assert len(encrypted) == len(original)
-    assert cipher.process_file_bytes(encrypted, "3142", "decrypt") == original
+    decrypted = cipher.process_file_bytes(encrypted, "3142", "decrypt")
+    assert decrypted == original
