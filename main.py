@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 from aiogram import Bot, Dispatcher
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TokenValidationError
 from aiogram.fsm.storage.memory import MemoryStorage, SimpleEventIsolation
 
 from config import load_token
@@ -44,7 +44,7 @@ def run() -> int:
 
     try:
         asyncio.run(main(arg.env_file))
-    except (ValueError, OSError, TelegramAPIError) as err:
+    except (ValueError, OSError, TelegramAPIError, TokenValidationError) as err:
         logging.error("Не удалось запустить бота (%s).", type(err).__name__)
         logging.error("Проверьте BOT_TOKEN, путь к настройкам и сеть.")
         return 1

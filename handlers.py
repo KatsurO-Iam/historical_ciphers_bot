@@ -1,3 +1,4 @@
+import asyncio
 import io
 
 from aiogram import F, Router
@@ -18,20 +19,21 @@ router = Router()
 
 INPUT_PROMPT = "Отправьте текст или файл (.txt, .csv, .log, .md)."
 CIPHER_PROMPT = "Выберите исторический шифр."
-MAX_FILE_SIZE = 5 * 1024 * 1024
+MAX_FILE_SIZE = 1 * 1024 * 1024
+MAX_RESULT_SIZE = 5 * 1024 * 1024
 
 
-async def is_current_menu(cb: CallbackQuery, st: FSMContext) -> bool:
+async def is_current_menu(cb: CallbackQuery, state: FSMContext) -> bool:
     """Проверяет, что кнопка принадлежит активному меню пользователя.
 
     Args:
         cb: Нажатие на кнопку в Telegram.
-        st: Контекст текущей операции.
+        state: Контекст текущей операции.
 
     Returns:
         True, если меню доступно и совпадает с текущим.
     """
-    dat = await st.get_data()
+    dat = await state.get_data()
     return (
         isinstance(cb.message, Message)
         and cb.message.message_id == dat.get("menu_id")
@@ -39,15 +41,15 @@ async def is_current_menu(cb: CallbackQuery, st: FSMContext) -> bool:
 
 
 @router.message(CommandStart())
-async def cmd_start(msg: Message, st: FSMContext) -> None:
+async def cmd_start(msg: Message, state: FSMContext) -> None:
     """Приветствует пользователя и начинает новую операцию.
 
     Args:
-        message: Сообщение с командой /start.
+        msg: Сообщение с командой /start.
         state: Контекст текущей операции.
     """
-    await st.clear()
-    await st.set_state(CipherFSM.waiting_for_input)
+    await state.clear()
+    await state.set_state(CipherFSM.waiting_for_input)
     await msg.answer(f"🏛 Исторические шифры. {INPUT_PROMPT}")
 
 
@@ -59,16 +61,16 @@ async def cmd_start(msg: Message, st: FSMContext) -> None:
     is_current_menu,
 )
 async def cancel_handler(
-    ev: Message | CallbackQuery, st: FSMContext
+    ev: Message | CallbackQuery, state: FSMContext
 ) -> None:
     """Убирает введённые данные и возвращает к вводу.
 
     Args:
-        event: Команда /cancel или нажатие кнопки.
+        ev: Команда /cancel или нажатие кнопки.
         state: Контекст текущей операции.
     """
-    await st.clear()
-    await st.set_state(CipherFSM.waiting_for_input)
+    await state.clear()
+    await state.set_state(CipherFSM.waiting_for_input)
     if isinstance(ev, CallbackQuery):
         await ev.answer()
         await ev.message.edit_text(INPUT_PROMPT)
@@ -77,11 +79,11 @@ async def cancel_handler(
 
 
 @router.message(CipherFSM.waiting_for_input, F.text)
-async def process_text_input(msg: Message, st: FSMContext) -> None:
+async def process_text_input(msg: Message, state: FSMContext) -> None:
     """Сохраняет непустой текст и открывает список шифров.
 
     Args:
-        message: Текстовое сообщение пользователя.
+        msg: Текстовое сообщение пользователя.
         state: Контекст текущей операции.
     """
     try:
@@ -94,10 +96,10 @@ async def process_text_input(msg: Message, st: FSMContext) -> None:
     menu = await msg.answer(
         CIPHER_PROMPT, reply_markup=get_ciphers_keyboard()
     )
-    await st.update_data(
+    await state.update_data(
         input_type="text", content=msg.text, menu_id=menu.message_id
     )
-    await st.set_state(CipherFSM.choosing_cipher)
+    await state.set_state(CipherFSM.choosing_cipher)
 
 
 @router.message(CipherFSM.waiting_for_input, F.document)
@@ -114,12 +116,12 @@ async def process_file_input(message: Message, state: FSMContext) -> None:
         if not name.lower().endswith((".txt", ".csv", ".log", ".md")):
             raise ValueError("Поддерживаются файлы .txt, .csv, .log и .md.")
         if (document.file_size or 0) > MAX_FILE_SIZE:
-            raise ValueError("Размер файла не должен превышать 5 МБ.")
+            raise ValueError("Размер исходного файла не должен превышать 1 МБ.")
         with io.BytesIO() as stream:
             await message.bot.download(document, destination=stream)
             content = stream.getvalue()
         if len(content) > MAX_FILE_SIZE:
-            raise ValueError("Размер файла не должен превышать 5 МБ.")
+            raise ValueError("Размер исходного файла не должен превышать 1 МБ.")
         if not content.decode("utf-8-sig").strip():
             raise ValueError("Отправьте непустой текстовый файл.")
     except UnicodeDecodeError:
@@ -281,9 +283,18 @@ async def execute_cipher_process(
 
     try:
         if data["input_type"] == "file":
-            result = cipher.process_file_bytes(
-                data["content_bytes"], key, mode=action
+            result = await asyncio.to_thread(
+                cipher.process_file_bytes,
+                data["content_bytes"],
+                key,
+                action,
             )
+            if len(result) > MAX_RESULT_SIZE:
+                await target_message.answer(
+                    "Результат слишком большой для Telegram. "
+                    "Уменьшите исходный файл и повторите операцию."
+                )
+                return
             prefix = "enc_" if encrypting else "dec_"
             output = BufferedInputFile(result, prefix + data["file_name"])
         else:
@@ -293,6 +304,8 @@ async def execute_cipher_process(
                 await target_message.answer(
                     f"✅ {caption} ({cipher.name})\n\n{result}"
                 )
+                await state.clear()
+                await state.set_state(CipherFSM.waiting_for_input)
                 return
             output = BufferedInputFile(
                 result.encode("utf-8"), f"result_{cipher_id}.txt"
@@ -304,7 +317,13 @@ async def execute_cipher_process(
         await target_message.answer(
             f"Ошибка обработки. {error}\n{INPUT_PROMPT}"
         )
-    finally:
+    except TelegramAPIError:
+        await target_message.answer(
+            "Не удалось отправить результат. Данные сохранены, "
+            "попробуйте повторить операцию."
+        )
+        return
+    else:
         await state.clear()
         await state.set_state(CipherFSM.waiting_for_input)
 
@@ -327,6 +346,22 @@ async def unsupported_input(message: Message) -> None:
         message: Сообщение неподдерживаемого типа.
     """
     await message.answer(INPUT_PROMPT)
+
+
+@router.message(CipherFSM.choosing_cipher)
+async def unsupported_cipher_message(message: Message) -> None:
+    """Подсказывает использовать кнопки выбора шифра."""
+    await message.answer(
+        "Используйте кнопки выбора шифра или нажмите «Назад» и /cancel."
+    )
+
+
+@router.message(CipherFSM.choosing_action)
+async def unsupported_action_message(message: Message) -> None:
+    """Подсказывает использовать кнопки выбора операции."""
+    await message.answer(
+        "Используйте кнопки операции или нажмите «Назад» и /cancel."
+    )
 
 
 @router.message(CipherFSM.waiting_for_key)
