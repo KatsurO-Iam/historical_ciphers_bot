@@ -18,6 +18,9 @@ from keyboards import (
 router = Router()
 
 INPUT_PROMPT = "Отправьте текст или файл (.txt, .csv, .log, .md)."
+NEXT_INPUT_PROMPT = (
+    "Отправьте текст или файл, который хотите зашифровать или расшифровать."
+)
 CIPHER_PROMPT = "Выберите исторический шифр."
 MAX_FILE_SIZE = 1 * 1024 * 1024
 MAX_RESULT_SIZE = 5 * 1024 * 1024
@@ -303,6 +306,7 @@ async def execute_cipher_process(
             if len(result.encode("utf-16-le")) // 2 <= 3500:
                 await target_message.answer(
                     f"✅ {caption} ({cipher.name})\n\n{result}"
+                    f"\n\n{NEXT_INPUT_PROMPT}"
                 )
                 await state.clear()
                 await state.set_state(CipherFSM.waiting_for_input)
@@ -311,7 +315,8 @@ async def execute_cipher_process(
                 result.encode("utf-8"), f"result_{cipher_id}.txt"
             )
         await target_message.answer_document(
-            output, caption=f"✅ {caption} ({cipher.name})"
+            output,
+            caption=f"✅ {caption} ({cipher.name})\n\n{NEXT_INPUT_PROMPT}",
         )
     except CipherError as error:
         await target_message.answer(
