@@ -10,10 +10,28 @@ _SUPPORTED_LOWERCASE = string.ascii_lowercase + _RU_LOWER
 
 
 class _AlphabetCipher(BaseCipher):
+    """Базовый класс для шифров, работающих с русским и английским алфавитами.
+
+        Предоставляет метод поиска символа в поддерживаемых алфавитах
+        с учётом регистра.
+
+        Attributes:
+            RU_LOWER (str): Русский алфавит в нижнем регистре.
+            RU_UPPER (str): Русский алфавит в верхнем регистре.
+        """
     RU_LOWER = _RU_LOWER
     RU_UPPER = RU_LOWER.upper()
 
     def _find_letter(self, char: str) -> tuple[str, int] | None:
+        """Находит символ в поддерживаемых алфавитах.
+
+            Args:
+                char (str): Символ для поиска.
+
+            Returns:
+                tuple[str, int] | None: Алфавит и индекс символа
+                    либо None, если символ не найден.
+            """
         for alphabet in (
                 string.ascii_lowercase,
                 string.ascii_uppercase,
@@ -27,6 +45,14 @@ class _AlphabetCipher(BaseCipher):
 
 
 class _KeylessCipher(BaseCipher):
+    """Базовый класс для шифров, не требующих ключа.
+
+        Отключает обязательное использование ключа и предоставляет
+        метод его проверки, который всегда возвращает True.
+
+        Attributes:
+            requires_key (bool): Признак необходимости ключа.
+        """
     requires_key = False
 
     def validate_key(self, key: str = "") -> bool:
